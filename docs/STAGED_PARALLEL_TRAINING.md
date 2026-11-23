@@ -6,6 +6,8 @@ its pinned `SOURCE_COMMIT`. No archive upload is required. Private repositories
 use a read-only `GITHUB_TOKEN` from Colab Secrets, passed to Git through its
 process environment without storing credentials in the remote URL or config.
 Configuration: `configs/experiments/five_seed_staged_300to500_cuda.json`.
+Source snapshots and hashes exclude generated build directories and package
+`.egg-info` metadata, so installation artifacts do not alter the source identity.
 
 The default matrix is NodeMLP, GCN, GraphSAGE, GIN and GAT, both Full and
 mixed-q, with training seeds 42--46. There are 50 policies, processed as ten

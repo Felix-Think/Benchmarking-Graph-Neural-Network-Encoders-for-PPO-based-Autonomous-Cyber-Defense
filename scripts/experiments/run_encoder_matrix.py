@@ -33,7 +33,11 @@ def source_files():
         for root, directories, files in os.walk(REPO / directory):
             directories[:] = [
                 d for d in directories
-                if d not in (".git", "__pycache__", ".venv", ".pytest_cache", ".ruff_cache")
+                if d not in (
+                    ".git", "__pycache__", ".venv", ".pytest_cache", ".ruff_cache",
+                    "build", "dist", "wheels",
+                )
+                and not d.endswith(".egg-info")
             ]
             paths.extend(
                 Path(root) / name for name in files
