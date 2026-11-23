@@ -119,6 +119,8 @@ def test_progress_every_50_ticks_preserves_rollout(capsys):
     assert "episode_tick=101 " in output
     assert "return_so_far=50.00" in output
     assert "availability=1.0000" in output
+    assert "ot_recovery_recall=NA" in output
+    assert "ttr_completed=" not in output
     torch.set_rng_state(before)
     reference, rscore, rticks = collect_rollout(TinyEpisodeEnv(101), p, seed=42)
     assert (score, ticks) == (rscore, rticks)

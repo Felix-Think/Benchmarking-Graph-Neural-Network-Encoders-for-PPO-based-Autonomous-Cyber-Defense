@@ -56,7 +56,7 @@ def test_cuda_config_initializes_cpu_workers(monkeypatch):
 
 
 @GPU
-@pytest.mark.parametrize("encoder", ["nodemlp", "gcn", "graphsage"])
+@pytest.mark.parametrize("encoder", ["nodemlp", "gcn", "graphsage", "gin", "gat"])
 def test_real_cuda_update_accepts_cpu_worker_batch(encoder):
     torch.set_num_threads(1)
     device = learner_device("cuda")
@@ -93,8 +93,9 @@ def test_real_cuda_update_accepts_cpu_worker_batch(encoder):
 
 
 @GPU
-@pytest.mark.parametrize("encoder", ["nodemlp", "gcn", "graphsage"])
-def test_real_cuda_cli_checkpoints_cpu_eval_and_metrics(tmp_path, encoder):
+@pytest.mark.parametrize("encoder", ["nodemlp", "gcn", "graphsage", "gin", "gat"])
+def test_real_cuda_cli_checkpoints_cpu_eval_and_metrics(tmp_path, encoder, monkeypatch):
+    monkeypatch.setenv("ACD_GPU_LOCK_PATH", str(tmp_path / "gpu.lock"))
     args = build_parser().parse_args([
         "--encoder", encoder, "--device", "cuda", "--train-regime", "mixed-q",
         "--rollout-workers", "2", "--action-seed-protocol", "per_episode_v1",
@@ -118,5 +119,6 @@ def test_real_cuda_cli_checkpoints_cpu_eval_and_metrics(tmp_path, encoder):
     assert set(curve["results"]) == {"1", "0.25"}
     training = json.loads((directory / "training_summary.json").read_text())
     assert training["compute_metrics"]["cuda_peak_allocated_bytes"] > 0
+    assert training["compute_metrics"]["gpu_queue_acquisitions"] == training["total_updates"]
     evaluation = json.loads((directory / "evaluation_stochastic.json").read_text())
     assert evaluation["compute_metrics"]["cuda_peak_allocated_bytes"] is None

@@ -1,8 +1,10 @@
 """Device boundaries for CPU simulation and the PPO learner."""
 
 import copy
+from time import perf_counter
 
 import torch
+from acd_benchmark.metrics.gpu_gate import gpu_region
 
 
 def learner_device(name):
@@ -19,11 +21,17 @@ def learner_device(name):
     return device
 
 
-def cpu_state_dict(policy):
-    return {
-        name: value.detach().cpu().clone()
-        for name, value in policy.state_dict().items()
-    }
+def cpu_state_dict(policy, *, timing=None):
+    with gpu_region(next(policy.parameters()).device) as region:
+        started = perf_counter()
+        state = {
+            name: value.detach().cpu().clone()
+            for name, value in policy.state_dict().items()
+        }
+        if timing is not None:
+            timing.update(policy_sync_gpu_wait_seconds=region["wait_seconds"],
+                          policy_sync_copy_seconds=perf_counter() - started)
+        return state
 
 
 def cpu_inference_policy(policy):

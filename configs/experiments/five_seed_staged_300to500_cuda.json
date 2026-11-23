@@ -1,0 +1,17 @@
+{
+  "name": "five_seed_staged_300k_to_500k_cuda",
+  "base_config": "configs/experiments/encoder_retention_500k_cuda.json",
+  "encoders": ["nodemlp", "gcn", "graphsage", "gin", "gat"],
+  "train_regimes": ["full", "mixed-q"],
+  "seeds": [42, 43, 44, 45, 46],
+  "initial_stage_ticks": 300000,
+  "bind_cpus": true,
+  "cpus_per_seed": 2,
+  "reserve_cpus": 2,
+  "checkpoint_backup_seconds": 300,
+  "training_overrides": {
+    "total_simulator_steps": 500000,
+    "progress_every_ticks": 0,
+    "print_every_updates": 1
+  }
+}

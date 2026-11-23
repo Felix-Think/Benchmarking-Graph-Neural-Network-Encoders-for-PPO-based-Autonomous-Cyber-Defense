@@ -116,10 +116,14 @@ Continuous runs do not restart at milestones. See RESUME.md for limits.
 Raw team return; OT availability; GreenLocalWork/GreenAccessService success;
 privileged compromise burden; number of currently compromised hosts at episode
 end and unique compromised hosts during the episode; successful Impact per tick,
-attempts and successes; OT completed TTR and recovery/unrecovered counts/rate.
+attempts and successes; OT recovery recall and recovery/unrecovered counts.
 `compromised_host_count` is the episode-END count, not a time average.
-TTR is conditional on completed recoveries; never interpret alone or turn missing
-values into0. Training additionally reports PPO stability and compute throughput.
+`ot_recovery_recall` is completed / (completed + unrecovered) outage events, not
+detection recall. No outages means None; outages without recovery mean 0.
+Late outages have less recovery time; read recall with availability and counts.
+Raw TTR events remain for audit. Legacy `ot_recovery_rate` has the same formula
+and is mapped to recall when aggregating seeds; stored results are not rewritten.
+Training additionally reports PPO stability and compute throughput.
 
 Use equal episode weight within a training seed, then sample standard deviation
 across the five training seeds. Preserve raw episodes and censored recovery

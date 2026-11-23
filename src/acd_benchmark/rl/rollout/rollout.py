@@ -231,8 +231,9 @@ def collect_rollout(env, policy, seed, gamma=0.99, gae_lambda = 0.95, reward_sca
         if progress_every_ticks > 0 and (simulator_steps % progress_every_ticks == 0 or episode_done):
             metrics = env.cyber_summary()
             recoveries = metrics.get("ot_recovery_events", [])
-            ttr = (sum(event["ttr_ticks"] for event in recoveries) / len(recoveries)
-                   if recoveries else None)
+            unrecovered_count = len(metrics.get("ot_unrecovery_events", []))
+            outage_count = len(recoveries) + unrecovered_count
+            recovery_recall = len(recoveries) / outage_count if outage_count else None
             def fmt(value):
                 return "NA" if value is None else f"{value:.4f}"
             print(
@@ -243,8 +244,8 @@ def collect_rollout(env, policy, seed, gamma=0.99, gae_lambda = 0.95, reward_sca
                 f"compromise_burden={fmt(metrics.get('compromise_burden'))} "
                 f"compromised_hosts={metrics.get('compromised_host_count')} "
                 f"impact_successes={metrics.get('impact_successes')} "
-                f"ttr_completed={fmt(ttr)} "
-                f"unrecovered={len(metrics.get('ot_unrecovery_events', []))}",
+                f"ot_recovery_recall={fmt(recovery_recall)} "
+                f"unrecovered={unrecovered_count}",
                 flush=True,
             )
 

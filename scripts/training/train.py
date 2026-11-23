@@ -4,8 +4,9 @@ import os
 from pathlib import Path
 
 import torch
-from time import perf_counter
+from time import perf_counter, time_ns
 from acd_benchmark.metrics.resources import runtime_metadata
+from acd_benchmark.metrics.gpu_gate import gpu_region
 
 from acd_benchmark.cyber.benchmark_env import make_benchmark_env
 from acd_benchmark.cyber.cc4_canonical_env import CANONICAL_PARSER_VERSION
@@ -33,7 +34,7 @@ from acd_benchmark.rl.ppo.resume import read_resume_checkpoint, validate_run_con
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Train structured NodeMLP, GCN or GraphSAGE with shared PPO on CAGE 4.",
+        description="Train structured NodeMLP, GCN, GraphSAGE, GIN or GAT with shared PPO.",
     )
     parser.add_argument(
         "--total-simulator-steps",
@@ -81,12 +82,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="CAGE 4 EnterpriseScenarioGenerator steps parameter.",
     )
 
-    parser.add_argument("--encoder", choices=("nodemlp", "gcn", "graphsage"), required=True)
+    parser.add_argument("--encoder", choices=("nodemlp", "gcn", "graphsage", "gin", "gat"), required=True)
     parser.add_argument("--node-hidden-dim", type=int, default=128)
     parser.add_argument("--gcn-hidden-dim", type=int, default=128)
     parser.add_argument("--gcn-layers", type=int, default=2)
     parser.add_argument("--sage-hidden-dim", type=int, default=64)
     parser.add_argument("--sage-layers", type=int, default=2)
+    parser.add_argument("--gin-hidden-dim", type=int, default=64)
+    parser.add_argument("--gin-layers", type=int, default=2)
+    parser.add_argument("--gat-hidden-dim", type=int, default=128)
+    parser.add_argument("--gat-layers", type=int, default=2)
+    parser.add_argument("--gat-heads", type=int, default=4)
     parser.add_argument("--train-regime", choices=("full", "mixed-q"), default="full")
     parser.add_argument("--train-retentions", type=float, nargs="+", default=[1.0, 0.75, 0.5, 0.25])
     parser.add_argument("--q-seed", type=int, default=40_000)
@@ -140,6 +146,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--print-every-updates", type=int, default=25)
     parser.add_argument("--progress-every-ticks", type=int, default=50)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--stop-after-simulator-steps", type=int, default=None,
+                        help="Pause at a committed PPO update without changing the final budget")
     return parser
 
 
@@ -147,6 +155,8 @@ def _json_ready_args(args: argparse.Namespace) -> dict:
     return {
         name: str(value) if isinstance(value, Path) else value
         for name, value in vars(args).items()
+        if not (name.startswith("gin_") and args.encoder != "gin")
+        and not (name.startswith("gat_") and args.encoder != "gat")
     }
 
 
@@ -188,6 +198,8 @@ def run_training(args: argparse.Namespace) -> None:
         raise ValueError("--reward-scale must be positive.")
     if args.episodes_per_update <= 0:
         raise ValueError("--episodes-per-update must be positive.")
+    if args.stop_after_simulator_steps is not None and not 0 < args.stop_after_simulator_steps <= args.total_simulator_steps:
+        raise ValueError("Stage stop must lie within the planned final training budget")
     device = learner_device(args.device)
     if (args.rollout_workers > 1 or device.type == "cuda") and args.action_seed_protocol != "per_episode_v1":
         raise ValueError("CPU workers require --action-seed-protocol per_episode_v1")
@@ -246,7 +258,8 @@ def run_training(args: argparse.Namespace) -> None:
         {**vars(args), "observation_dim": observation_dim, "num_actions": num_actions}
     )
     evaluation_policy = cpu_inference_policy(policy) if device.type == "cuda" else policy
-    policy.to(device)
+    with gpu_region(device):
+        policy.to(device)
 
     def synced_evaluation_policy():
         if evaluation_policy is not policy:
@@ -257,10 +270,17 @@ def run_training(args: argparse.Namespace) -> None:
         lr=config.learning_rate,
     )
     parameter_count = int(sum(parameter.numel() for parameter in policy.parameters()))
+    encoder_module = getattr(policy, "convolutions", getattr(policy, "node_encoder", None))
+    encoder_parameter_count = (
+        sum(parameter.numel() for parameter in encoder_module.parameters())
+        if encoder_module is not None else None
+    )
 
     run_config = {
         **_json_ready_args(args),
         "compute_metadata": runtime_metadata(config.device),
+        "gpu_update_serialization": "local_flock_v1" if device.type == "cuda" and os.environ.get("ACD_GPU_LOCK_PATH") else "disabled",
+        "gpu_lock_path": os.environ.get("ACD_GPU_LOCK_PATH"),
         "execution_pipeline": "cpu_rollout_cuda_learner_v1" if device.type == "cuda" else "cpu",
         "rollout_device": "cpu",
         "evaluation_device": "cpu",
@@ -274,6 +294,7 @@ def run_training(args: argparse.Namespace) -> None:
         "observation_dim": observation_dim,
         "num_actions": num_actions,
         "parameter_count": parameter_count,
+        "encoder_parameter_count": encoder_parameter_count,
         "training_observation_process": (
             "persistent_fixed_budget_dynamic_host" if args.train_regime == "mixed-q"
             else "native_canonical_no_additional_mask"
@@ -300,6 +321,7 @@ def run_training(args: argparse.Namespace) -> None:
                 "committed_ticks": resume_checkpoint["total_simulator_steps"],
                 "compute_metadata": run_config["compute_metadata"],
                 "previous_compute_metadata": previous_config.get("compute_metadata"),
+                "stop_after_simulator_steps": args.stop_after_simulator_steps,
                 "note": "No cross-hardware bitwise equivalence guarantee",
             }) + "\n")
 
@@ -438,6 +460,7 @@ def run_training(args: argparse.Namespace) -> None:
     episode_collector = None
     try:
         training_started = perf_counter()
+        training_start_unix_ns = time_ns()
         if args.rollout_workers > 1 or device.type == "cuda":
             episode_collector = ParallelEpisodeCollector(run_config, args.rollout_workers)
         training_result = train_policy(
@@ -448,6 +471,8 @@ def run_training(args: argparse.Namespace) -> None:
             on_update=on_update,
             **({"on_milestone": on_milestone} if args.checkpoint_steps else {}),
             **({"episode_collector": episode_collector} if episode_collector is not None else {}),
+            **({"stop_after_simulator_steps": args.stop_after_simulator_steps}
+               if args.stop_after_simulator_steps is not None else {}),
             resume_checkpoint=resume_checkpoint,
             checkpoint_extra_state=checkpoint_extra_state,
         )
@@ -455,6 +480,7 @@ def run_training(args: argparse.Namespace) -> None:
             episode_collector.close()
             episode_collector = None
         training_with_validation_seconds = perf_counter() - training_started
+        training_end_unix_ns = time_ns()
 
         # Preserve training results even if final evaluation fails.
         training_summary = {
@@ -558,9 +584,16 @@ def run_training(args: argparse.Namespace) -> None:
             "training_compute_scope": "all_committed_updates_excluding_replayed_or_interrupted_work",
             "compute_metadata": run_config["compute_metadata"],
             "training_with_validation_seconds": training_with_validation_seconds,
+            "training_start_unix_ns": training_start_unix_ns,
+            "training_end_unix_ns": training_end_unix_ns,
             "final_evaluation_wall_seconds": perf_counter() - final_evaluation_started,
             "run_wall_seconds": perf_counter() - run_started,
             "training_compute_metrics": training_result.compute_metrics,
+            "planned_final_simulator_steps": args.total_simulator_steps,
+            "requested_stage_stop": args.stop_after_simulator_steps,
+            "session_start_committed_ticks": resume_checkpoint["total_simulator_steps"] if resume_checkpoint else 0,
+            "session_start_updates": resume_checkpoint["total_updates"] if resume_checkpoint else 0,
+            "session_start_compute_metrics": resume_checkpoint["compute_metrics"] if resume_checkpoint else {},
         }
         (run_dir / "compute_summary.json").write_text(
             json.dumps(run_compute, indent=2, allow_nan=False), encoding="utf-8",

@@ -36,7 +36,9 @@ Số ticks thực tế cuối run dự kiến500497; dùng số trong training_s
   topology/global/action mask giữ nguyên; memory vẫn cập nhật.
 - Qualification Full/NoEvidence trước đây trên NodeMLP không chứng minh mọi GNN
   học dynamic evidence hay sẽ vượt NodeMLP.
-- TTR chỉ tính các lần phục hồi hoàn tất; đọc cùng unrecovered/recovery rate.
+- OT recovery recall = completed / (completed + unrecovered), không phải detection
+  recall; không có sự cố thì None. Đọc cùng availability và unrecovered.
+  Event TTR gốc vẫn được giữ; kết quả cũ dùng ot_recovery_rate có cùng công thức.
 - Resume từ latest_checkpoint.pt sau update hoàn tất; xem RESUME.md.
   Không bảo đảm bitwise giữa các GPU; run cũ thiếu checkpoint mới không tự resume.
 - Không gộp timing M4 cũ với CUDA mới; không tuning theo final-test scores.

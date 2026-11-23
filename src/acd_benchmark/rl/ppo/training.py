@@ -12,6 +12,7 @@ from acd_benchmark.rl.rollout.rollout import collect_rollout, concatenate_batche
 from acd_benchmark.rl.rollout.parallel import episode_action_rng, rollout_action_seed
 from acd_benchmark.metrics.agregate import aggregate_episodes
 from acd_benchmark.metrics.compute import ComputeMetrics
+from acd_benchmark.metrics.gpu_gate import gpu_region
 
 MetricValue = float | int | bool | None
 UpdateCallback = Callable[[dict[str, MetricValue]], None]
@@ -68,6 +69,11 @@ def seed_runtime(seed: int) -> None:
         torch.cuda.manual_seed_all(seed)
 
 
+def _save_checkpoint(payload, path):
+    with gpu_region(payload["config"]["device"]):
+        torch.save(payload, path)
+
+
 def save_training_checkpoint(
     path: str | Path,
     policy: torch.nn.Module,
@@ -80,7 +86,7 @@ def save_training_checkpoint(
     checkpoint_path = Path(path)
     checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
     temporary_path = checkpoint_path.with_suffix(".tmp")
-    torch.save(
+    _save_checkpoint(
         {
             "resume_version": 1,
             "resume_committed": committed,
@@ -127,7 +133,7 @@ def save_best_evaluation_checkpoint(
     """Save the policy with the best fixed-seed periodic evaluation score."""
     checkpoint_path = Path(path)
     checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save(
+    _save_checkpoint(
         {
             "checkpoint_type": "best_periodic_evaluation",
             "policy_state_dict": policy.state_dict(),
@@ -160,6 +166,7 @@ def train_policy(
     episode_collector=None,
     resume_checkpoint: dict | None = None,
     checkpoint_extra_state: dict | None = None,
+    stop_after_simulator_steps: int | None = None,
 ) -> TrainingResult:
     """Train one shared policy using complete CAGE 4 episodes.
 
@@ -174,6 +181,8 @@ def train_policy(
     assert config.minibatch_size > 0
     assert config.update_epochs > 0
     assert config.reward_scale > 0
+    if stop_after_simulator_steps is not None and not 0 < stop_after_simulator_steps <= config.total_simulator_steps:
+        raise ValueError("Stage stop must lie within the planned final training budget")
     if config.action_seed_protocol not in ("global", "per_episode_v1"):
         raise ValueError("Unknown action RNG protocol")
     from acd_benchmark.rl.runtime import learner_device
@@ -195,7 +204,8 @@ def train_policy(
     if any(step <= 0 or step > config.total_simulator_steps for step in config.checkpoint_steps):
         raise ValueError("Checkpoint steps must lie within the training budget")
     seed_runtime(config.seed)
-    policy.to(device)
+    with gpu_region(device):
+        policy.to(device)
 
     if optimizer is None:
         optimizer = torch.optim.Adam(
@@ -223,8 +233,9 @@ def train_policy(
         for key, value in asdict(config).items():
             if key not in ignored and saved["config"].get(key) != value:
                 raise ValueError(f"Resume config mismatch: {key}")
-        policy.load_state_dict(saved["policy_state_dict"])
-        optimizer.load_state_dict(saved["optimizer_state_dict"])
+        with gpu_region(device):
+            policy.load_state_dict(saved["policy_state_dict"])
+            optimizer.load_state_dict(saved["optimizer_state_dict"])
         history = list(saved["history"])
         episode_returns = list(saved["episode_returns"])
         episode_lengths = list(saved["episode_lengths"])
@@ -270,7 +281,9 @@ def train_policy(
     if resume_checkpoint is None:
         save_latest()
 
-    while global_simulator_steps < config.total_simulator_steps:
+    while global_simulator_steps < config.total_simulator_steps and (
+        stop_after_simulator_steps is None or global_simulator_steps < stop_after_simulator_steps
+    ):
         rollout_batches = []
         update_returns = []
         update_lengths = []
@@ -328,25 +341,30 @@ def train_policy(
                 update_simulator_steps += int(simulator_steps)
 
             batch = concatenate_batches(rollout_batches)
+        if episode_collector is not None:
+            compute.record_collection(getattr(episode_collector, "last_sync_timing", {}),
+                                      getattr(episode_collector, "last_collection_seconds", 0.0))
         completed_episodes = len(rollout_batches)
 
         policy_decisions = int(batch.actions.shape[0])
         if policy_decisions <= 0:
             raise RuntimeError("A rollout must contain at least one policy decision.")
 
-        with compute.measure("ppo_update"):
-            update_metrics = ppo_update(
-                policy=policy,
-                batch=batch,
-                optimizer=optimizer,
-                update_epochs=config.update_epochs,
-                minibatch_size=config.minibatch_size,
-                clip_coef=config.clip_coef,
-                value_coef=config.value_coef,
-                entropy_coef=config.entropy_coef,
-                max_grad_norm=config.max_grad_norm,
-                target_kl=config.target_kl,
-            )
+        with gpu_region(device) as region:
+            compute.record_gpu_queue(region)
+            with compute.measure("ppo_update"):
+                update_metrics = ppo_update(
+                    policy=policy,
+                    batch=batch,
+                    optimizer=optimizer,
+                    update_epochs=config.update_epochs,
+                    minibatch_size=config.minibatch_size,
+                    clip_coef=config.clip_coef,
+                    value_coef=config.value_coef,
+                    entropy_coef=config.entropy_coef,
+                    max_grad_norm=config.max_grad_norm,
+                    target_kl=config.target_kl,
+                )
         compute.end_training(update_simulator_steps)
 
         episode_returns.extend(update_returns)

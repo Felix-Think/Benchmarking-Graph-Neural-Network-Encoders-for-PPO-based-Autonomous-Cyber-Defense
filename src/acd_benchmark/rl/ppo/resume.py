@@ -26,6 +26,7 @@ def validate_run_config(previous, current):
         "resume", "progress_every_ticks", "print_every_updates", "no_tensorboard",
         "log_parameter_histograms", "run_dir", "checkpoint_path", "best_checkpoint_path",
         "tensorboard_log_dir",
+        "stop_after_simulator_steps",
     }
     for key, value in current.items():
         if key not in operational and previous.get(key) != value:

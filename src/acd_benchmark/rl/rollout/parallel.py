@@ -6,6 +6,7 @@ from dataclasses import fields
 import multiprocessing as mp
 import os
 from math import ceil
+from time import perf_counter
 import random
 import tempfile
 
@@ -107,7 +108,9 @@ class ParallelEpisodeCollector:
         )
 
     def collect(self, policy, *, episode_seeds, action_seeds, gamma, gae_lambda, reward_scale, committed_ticks=0):
-        state = cpu_state_dict(policy)
+        self.last_sync_timing = {}
+        state = cpu_state_dict(policy, timing=self.last_sync_timing)
+        collection_started = perf_counter()
         payloads = [
             (state, seed, action_seed, gamma, gae_lambda, reward_scale, committed_ticks)
             for seed, action_seed in zip(episode_seeds, action_seeds, strict=True)
@@ -119,6 +122,7 @@ class ParallelEpisodeCollector:
                 raise RuntimeError("Parallel budget assumes fixed-length CAGE 4 episodes")
             batch = RolloutBatch(**{name: torch.from_numpy(array) for name, array in arrays.items()})
             results.append((batch, score, ticks, cyber))
+        self.last_collection_seconds = perf_counter() - collection_started
         return results
 
     def episode_count(self, requested, remaining_ticks):

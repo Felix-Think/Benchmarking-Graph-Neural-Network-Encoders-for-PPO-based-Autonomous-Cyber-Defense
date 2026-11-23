@@ -73,7 +73,7 @@ def training_result():
     for metrics, cyber in zip(history, cyber_summaries):
         summary = aggregate_episodes([0.0], [cyber])
         for name, stats in summary.items():
-            if name.startswith(("ot_ttr_", "ot_recovery_", "ot_unrecovered_")):
+            if name.startswith(("ot_recovery_", "ot_unrecovered_")):
                 for stat, value in stats.items():
                     metrics[f"cyber/{name}/{stat}"] = value
     return TrainingResult(
@@ -112,10 +112,11 @@ def test_training_tensorboard_logs_dynamic_metrics_and_skips_missing(tmp_path):
     assert events.Scalars("loss/value")[-1].value == pytest.approx(0.25)
     assert events.Scalars("training/compute/training_seconds")[-1].value == 2.0
     assert "training/cyber/GreenLocalWork_success_rate/mean" not in events.Tags()["scalars"]
-    ttr = events.Scalars("training/cyber/ot_ttr_completed_ticks/mean")
-    assert [(entry.step, entry.value) for entry in ttr] == [(3, 1.0)]
+    recall = events.Scalars("training/cyber/ot_recovery_recall/mean")
+    assert [(entry.step, entry.value) for entry in recall] == [(3, 1.0), (6, 0.0)]
     assert events.Scalars("training/cyber/ot_unrecovered_count/mean")[-1].value == 1.0
-    assert events.Scalars("training/cyber/ot_ttr_completed_ticks/missing")[-1].value == 1.0
+    assert events.Scalars("training/cyber/ot_recovery_recall/missing")[-1].value == 0.0
+    assert not any("ot_ttr_completed_ticks" in tag for tag in events.Tags()["scalars"])
 
 
 def test_evaluation_tensorboard_separates_modes_and_keeps_missing_counts(tmp_path):
@@ -133,11 +134,10 @@ def test_evaluation_tensorboard_separates_modes_and_keeps_missing_counts(tmp_pat
         assert events.Scalars(f"{prefix}/cyber/availability/mean")[0].value == 0.5
         assert events.Scalars(f"{prefix}/cyber/compromised_host_count/mean")[0].value == 0.0
         assert events.Scalars(f"{prefix}/cyber/unique_compromised_host_count/mean")[0].value == 1.0
-        assert events.Scalars(f"{prefix}/cyber/ot_ttr_completed_ticks/mean")[0].value == 1.0
-        assert events.Scalars(f"{prefix}/cyber/ot_ttr_completed_ticks/missing")[0].value == 1.0
+        assert events.Scalars(f"{prefix}/cyber/ot_recovery_recall/mean")[0].value == 0.5
+        assert events.Scalars(f"{prefix}/cyber/ot_recovery_recall/missing")[0].value == 0.0
         assert events.Scalars(f"{prefix}/cyber/ot_recovery_count/mean")[0].value == 0.5
         assert events.Scalars(f"{prefix}/cyber/ot_unrecovered_count/mean")[0].value == 0.5
-        assert events.Scalars(f"{prefix}/cyber/ot_recovery_rate/mean")[0].value == 0.5
         missing_prefix = f"{prefix}/cyber/GreenLocalWork_success_rate"
         assert events.Scalars(f"{missing_prefix}/n")[0].value == 0.0
         assert events.Scalars(f"{missing_prefix}/missing")[0].value == 2.0
@@ -154,22 +154,24 @@ def test_evaluation_json_preserves_recovery_and_unrecovered_events():
     assert record["metrics_summary"]["GreenLocalWork_success_rate"]["mean"] is None
     assert record["deterministic"] is False
     assert recovered["unique_compromised_host_count"] == 1
-    assert record["metrics_summary"]["ot_ttr_completed_ticks"] == {
-        "n": 1, "missing": 1, "mean": 1.0, "std": 0.0,
+    assert record["metrics_summary"]["ot_recovery_recall"] == {
+        "n": 2, "missing": 0, "mean": 0.5, "std": 0.5,
     }
+    assert "ot_ttr_completed_ticks" not in record["metrics_summary"]
 
 
 @pytest.mark.parametrize(
-    "completed_ticks,unrecovered_count,expected_ttr,expected_rate",
+    "completed_ticks,unrecovered_count,expected_recall",
     [
-        ([], 0, None, None),
-        ([], 2, None, 0.0),
-        ([2, 8], 0, 5.0, 1.0),
-        ([2, 8], 1, 5.0, 2 / 3),
+        ([], 0, None),
+        ([], 2, 0.0),
+        ([2, 8], 0, 1.0),
+        ([2, 8], 1, 2 / 3),
+        ([20, 80], 1, 2 / 3),
     ],
 )
 def test_recovery_summary_distinguishes_no_outages_from_unrecovered_outages(
-    completed_ticks, unrecovered_count, expected_ttr, expected_rate
+    completed_ticks, unrecovered_count, expected_recall
 ):
     row = episode_metrics(recovered=False)
     row["ot_recovery_events"] = [
@@ -181,11 +183,10 @@ def test_recovery_summary_distinguishes_no_outages_from_unrecovered_outages(
         for index in range(unrecovered_count)
     ]
     summary = aggregate_episodes([-1.0], [row])
-    ttr = summary["ot_ttr_completed_ticks"]
-    assert ttr["mean"] == expected_ttr
-    assert ttr["n"] == int(expected_ttr is not None)
-    assert ttr["missing"] == int(expected_ttr is None)
-    assert summary["ot_recovery_rate"]["mean"] == expected_rate
+    recall = summary["ot_recovery_recall"]
+    assert recall["mean"] == expected_recall
+    assert recall["n"] == int(expected_recall is not None)
+    assert recall["missing"] == int(expected_recall is None)
     assert summary["ot_recovery_count"]["mean"] == len(completed_ticks)
     assert summary["ot_unrecovered_count"]["mean"] == unrecovered_count
     json.dumps(summary, allow_nan=False)
@@ -193,33 +194,70 @@ def test_recovery_summary_distinguishes_no_outages_from_unrecovered_outages(
     assert all(event["ttr_ticks"] is None for event in row["ot_unrecovery_events"])
 
 
-def test_ttr_uses_equal_episode_weights_then_equal_seed_weights():
+def test_recovery_recall_uses_equal_episode_weights_then_equal_seed_weights():
     first = episode_metrics(recovered=True)
     first["ot_recovery_events"].append({
         "hostname": "A", "start_tick": 4, "recovery_tick": 11, "ttr_ticks": 7,
     })
     second = episode_metrics(recovered=True)
     second["ot_recovery_events"][0].update(recovery_tick=11, ttr_ticks=9)
+    second["ot_unrecovery_events"] = [
+        {"hostname": host, "start_tick": 1, "observed_tick": 10, "ttr_ticks": None}
+        for host in ("B", "C")
+    ]
     third = episode_metrics(recovered=False)
+    third["ot_unrecovery_events"] = []
     summary = aggregate_episodes([-1.0] * 3, [first, second, third])
-    # Episode means are 4, 9, None, not the pooled event mean (1 + 7 + 9) / 3.
-    assert summary["ot_ttr_completed_ticks"] == {
-        "n": 2, "missing": 1, "mean": 6.5, "std": 2.5,
-    }
+    # Episode recalls are 1, 1/3, None, not the pooled event ratio 3/5.
+    recall = summary["ot_recovery_recall"]
+    assert recall["n"] == 2 and recall["missing"] == 1
+    assert recall["mean"] == pytest.approx(2 / 3)
+    assert recall["std"] == pytest.approx(1 / 3)
     assert summary["ot_recovery_count"]["mean"] == 1.0
-    assert summary["ot_unrecovered_count"]["mean"] == pytest.approx(1 / 3)
-    assert summary["ot_recovery_rate"]["mean"] == pytest.approx(2 / 3)
+    assert summary["ot_unrecovered_count"]["mean"] == pytest.approx(2 / 3)
 
     across_seeds = aggregate_seeds({
         42: aggregate_episodes([-1.0], [first]),
         43: aggregate_episodes([-1.0], [second]),
         44: aggregate_episodes([-1.0], [third]),
     })
-    ttr = across_seeds["ot_ttr_completed_ticks"]
-    assert ttr["n"] == 2
-    assert ttr["missing"] == 1
-    assert ttr["mean"] == 6.5
-    assert ttr["std"] == pytest.approx(5 / 2 ** 0.5)
+    recall = across_seeds["ot_recovery_recall"]
+    assert recall["n"] == 2
+    assert recall["missing"] == 1
+    assert recall["mean"] == pytest.approx(2 / 3)
+    assert recall["std"] == pytest.approx(2 / (3 * 2 ** 0.5))
+
+
+def test_recovery_recall_aggregates_legacy_rate_without_relabeling_ttr():
+    current = aggregate_episodes([-1.0], [episode_metrics(recovered=False)])
+    legacy = aggregate_episodes([-1.0], [episode_metrics(recovered=True)])
+    legacy["ot_recovery_rate"] = legacy.pop("ot_recovery_recall")
+    legacy["ot_ttr_completed_ticks"] = _summary([48.87])
+    original = json.loads(json.dumps(legacy))
+    result = aggregate_seeds({42: legacy, 43: current})
+    assert result["ot_recovery_recall"]["mean"] == 0.5
+    assert "ot_ttr_completed_ticks" not in result
+    assert "ot_recovery_rate" not in result
+    assert legacy == original
+    assert aggregate_seeds({42: legacy})["ot_recovery_recall"]["mean"] == 1.0
+
+    conflicting = {**legacy, "ot_recovery_recall": _summary([0.0])}
+    with pytest.raises(ValueError, match="disagree"):
+        aggregate_seeds({42: conflicting})
+
+
+def test_recovery_recall_tensorboard_skips_episodes_without_outages(tmp_path):
+    result = evaluation_result(deterministic=False)
+    for row in result.episode_cyber_metrics:
+        row["ot_recovery_events"] = []
+        row["ot_unrecovery_events"] = []
+    with TensorBoardLogger(tmp_path) as logger:
+        logger.log_evaluation(result, global_step=6, namespace="evaluation")
+    events = read_events(tmp_path)
+    prefix = "evaluation/cyber/ot_recovery_recall"
+    assert f"{prefix}/mean" not in events.Tags()["scalars"]
+    assert events.Scalars(f"{prefix}/n")[0].value == 0.0
+    assert events.Scalars(f"{prefix}/missing")[0].value == 2.0
 
 
 def test_episode_and_training_seed_std_use_distinct_conventions():
@@ -349,17 +387,17 @@ def test_cli_exports_history_episode_metrics_and_both_eval_modes(
     assert summary["episode_lengths"] == result.episode_lengths
     assert summary["episode_cyber_metrics"] == result.episode_cyber_metrics
     assert summary["compute_metrics"] == result.compute_metrics
-    assert summary["metrics_summary"]["ot_ttr_completed_ticks"]["mean"] == 1.0
+    assert summary["metrics_summary"]["ot_recovery_recall"]["mean"] == 0.5
     assert summary["metrics_summary"]["ot_unrecovered_count"]["mean"] == 0.5
     periodic = json.loads((run_dir / "periodic_evaluation.json").read_text())
     assert len(periodic) == 2
     assert periodic[0]["metrics_summary"]["availability"]["mean"] == 0.5
-    assert periodic[0]["metrics_summary"]["ot_recovery_rate"]["mean"] == 0.5
+    assert periodic[0]["metrics_summary"]["ot_recovery_recall"]["mean"] == 0.5
     for mode in ("deterministic", "stochastic"):
         record = json.loads((run_dir / f"evaluation_{mode}.json").read_text())
         assert record["deterministic"] is (mode == "deterministic")
         assert len(record["episode_cyber_metrics"]) == 2
-        assert record["metrics_summary"]["ot_ttr_completed_ticks"]["missing"] == 1
+        assert record["metrics_summary"]["ot_recovery_recall"]["missing"] == 0
     if tensorboard:
         events = read_events(run_dir / "tensorboard")
         assert len(events.Scalars("training/compute/training_seconds")) == 2
@@ -410,7 +448,7 @@ def test_native_cc4_short_run_reports_training_and_evaluation_metrics(tmp_path):
     assert run_compute["training_with_validation_seconds"] >= compute["training_seconds"]
     assert run_compute["run_wall_seconds"] >= run_compute["final_evaluation_wall_seconds"] > 0
     assert [row["ticks"] for row in summary["episode_cyber_metrics"]] == [9, 9]
-    assert "ot_ttr_completed_ticks" in summary["metrics_summary"]
+    assert "ot_recovery_recall" in summary["metrics_summary"]
     checkpoint = torch.load(run_dir / "checkpoint.pt", map_location="cpu")
     assert checkpoint["episode_cyber_metrics"] == summary["episode_cyber_metrics"]
     for mode in ("deterministic", "stochastic"):
@@ -424,9 +462,9 @@ def test_native_cc4_short_run_reports_training_and_evaluation_metrics(tmp_path):
     assert "training/compute/training_seconds" in events.Tags()["scalars"]
     assert "final_evaluation/stochastic/cyber/availability/mean" in events.Tags()["scalars"]
     assert "training/cyber/compromised_host_count/mean" in events.Tags()["scalars"]
-    assert "training/cyber/ot_ttr_completed_ticks/n" in events.Tags()["scalars"]
+    assert "training/cyber/ot_recovery_recall/n" in events.Tags()["scalars"]
     assert "training/cyber/ot_unrecovered_count/mean" in events.Tags()["scalars"]
-    assert "final_evaluation/stochastic/cyber/ot_ttr_completed_ticks/n" in events.Tags()["scalars"]
+    assert "final_evaluation/stochastic/cyber/ot_recovery_recall/n" in events.Tags()["scalars"]
     assert "training/compute/peak_process_tree_rss_bytes_sampled" in events.Tags()["scalars"]
     assert "final_evaluation/stochastic/compute/wall_seconds" in events.Tags()["scalars"]
     assert "final_evaluation/stochastic/compute/cuda_peak_allocated_bytes" not in events.Tags()["scalars"]

@@ -57,8 +57,11 @@ the total cost of an interrupted experiment; label interrupted timing separately
 progress_every_ticks=50 prints at episode ticks50/100/... and episode end on each
 worker: episode seed/tick, committed global ticks, current raw reward, cumulative
 episode return, OT availability, compromise burden, compromised hosts, successful
-Impacts, completed TTR and unrecovered count. NA means undefined, not zero.
+Impacts, OT recovery recall and unrecovered count. Recall is completed /
+(completed + unrecovered) outages; no outages means NA, not zero.
 These are partial-episode metrics, not evaluation scores.
+Older pinned runs still print completed TTR. Keep their source commit for resume;
+do not replace a running queue's source to change reporting labels.
 
 Two workers can print in interleaved order. committed_ticks advances only after
 PPO updates, not for each worker tick. Loss, entropy, KL and update-level metrics

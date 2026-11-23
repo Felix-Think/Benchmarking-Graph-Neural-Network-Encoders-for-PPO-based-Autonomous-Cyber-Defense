@@ -262,4 +262,4 @@ def test_mixed_q_train_milestones_and_retention_curve(tmp_path, encoder):
     for row in final["results"].values():
         assert set(row) == {"stochastic", "deterministic"}
         for mode in row.values():
-            assert "ot_ttr_completed_ticks" in mode["metrics_summary"]
+            assert "ot_recovery_recall" in mode["metrics_summary"]

@@ -3,6 +3,8 @@ from time import perf_counter
 
 from acd_benchmark.metrics.resources import ResourceMonitor
 
+COLLECTION_TIMINGS = ("policy_sync_gpu_wait_seconds", "policy_sync_copy_seconds", "cpu_collection_wall_seconds")
+
 class ComputeMetrics:
     def __init__(self, device="cpu"):
         self.device = device
@@ -13,11 +15,17 @@ class ComputeMetrics:
         self.simulator_ticks = 0
         self._started_at = None 
         self.stages = {}
+        self.gpu_queue_wait_seconds = 0.0
+        self.gpu_queue_acquisitions = 0
+        self.collection_timings = dict.fromkeys(COLLECTION_TIMINGS, 0.0)
 
     def load_summary(self, summary):
         """Restore completed work only; downtime/replayed work is not included."""
         self.training_seconds = summary.get("training_seconds", 0)
         self.simulator_ticks = summary.get("simulator_ticks", 0)
+        self.gpu_queue_wait_seconds = summary.get("gpu_queue_wait_seconds", 0.0)
+        self.gpu_queue_acquisitions = summary.get("gpu_queue_acquisitions", 0)
+        self.collection_timings = {key: summary.get(key, 0.0) for key in COLLECTION_TIMINGS}
         self.stages = {}
         for key, value in summary.items():
             if "/" in key:
@@ -50,6 +58,16 @@ class ComputeMetrics:
 
         self._started_at = perf_counter() 
 
+    def record_gpu_queue(self, region):
+        if region["enabled"]:
+            self.gpu_queue_wait_seconds += region["wait_seconds"]
+            self.gpu_queue_acquisitions += 1
+
+    def record_collection(self, timing, seconds):
+        for key in COLLECTION_TIMINGS[:2]:
+            self.collection_timings[key] += timing.get(key, 0.0)
+        self.collection_timings["cpu_collection_wall_seconds"] += seconds
+
     def end_training(self, simulator_ticks: int) -> None:
         if self._started_at is None:
             raise RuntimeError("No training segment is running.")
@@ -76,6 +94,9 @@ class ComputeMetrics:
         return {
             "training_seconds": seconds,
             "simulator_ticks" : self.simulator_ticks,
+            "gpu_queue_wait_seconds": self.gpu_queue_wait_seconds,
+            "gpu_queue_acquisitions": self.gpu_queue_acquisitions,
+            **self.collection_timings,
             "simulator_ticks_per_second": ( self.simulator_ticks / seconds if seconds > 0 else None),
             **resources,
             **{

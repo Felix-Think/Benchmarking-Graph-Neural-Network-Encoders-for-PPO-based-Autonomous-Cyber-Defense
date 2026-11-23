@@ -1,0 +1,15 @@
+{
+  "purpose": "runtime_pilot_not_full_benchmark",
+  "encoders": ["nodemlp", "gcn", "graphsage", "gin", "gat"],
+  "train_regime": "mixed-q",
+  "seeds": [42, 43, 44, 45, 46],
+  "concurrency": [1, 5],
+  "total_simulator_steps": 50000,
+  "episode_steps": 500,
+  "rollout_workers": 2,
+  "cpus_per_seed": 2,
+  "reserve_cpus": 2,
+  "bind_cpus": true,
+  "device": "cuda",
+  "inference_repeats": 100
+}

@@ -2,7 +2,7 @@
 
 Workspace nghiên cứu CAGE 4: so sánh encoder trên cùng observation, action scorer,
 PPO và ngân sách simulator ticks. Nhánh hiện tại chỉ giữ pipeline mới:
-**canonical schema v2, parser v4, structured NodeMLP/GCN/GraphSAGE**.
+**canonical schema v2, parser v4, structured NodeMLP/GCN/GraphSAGE/GIN/GAT**.
 
 Main benchmark: **NodeMLP/GCN/GraphSAGE x Full/mixed-q x seeds42–46**,
 **500k simulator ticks/policy**, lưu mốc100k/200k/300k/400k/500k.
@@ -13,6 +13,16 @@ cập nhật PPO; evaluation dùng CPU copy đã đồng bộ. Mỗi process dù
 Seed hành động riêng từng episode (`per_episode_v1`). PPO, GAE, reward,
 action mask và parameter budget giữ nguyên. Kết quả cũ trong runs/results được
 giữ riêng, không gộp timing M4 với CUDA hay đổi nhãn300k thành500k.
+
+Mở rộng năm encoder: `configs/experiments/five_seed_staged_300to500_cuda.json`
+chạy **NodeMLP/GCN/GraphSAGE/GIN/GAT x Full/mixed-q x năm seeds** thành 10 nhóm,
+mỗi nhóm năm seed song song trên 12 logical CPU và một GPU dùng chung.
+Notebook `notebooks/colab_five_seed_300k_resume_500k.ipynb` clone GitHub tại
+commit source đã khóa, dừng ở mốc 300k và chỉ chạy tiếp lên 500k sau khi duyệt.
+Không cần upload archive; repo private dùng Colab Secret `GITHUB_TOKEN` chỉ có
+quyền đọc Contents. Không tự chạy CUDA smoke test/pytest trong notebook này.
+Chi tiết backup, resume và phạm vi timing: `docs/STAGED_PARALLEL_TRAINING.md`.
+Đây là cấu hình chạy mới, không phải tuyên bố đã có kết quả năm encoder/năm seed.
 
 Không còn pipeline v1 chạy xen kẽ. Toàn bộ source/kết quả tiền-refactor nằm ở
 branch archive/canonical-v1-before-main-2026-09-07, commit 009e34b.
@@ -52,6 +62,8 @@ src/acd_benchmark/
       nodemlp.py                        Encoder không message passing
       gcn.py                            Encoder GCN
       graphsage.py                      Encoder mean GraphSAGE
+      gin.py                            Encoder GIN
+      gat.py                            Encoder GAT
       factory.py                        Tạo policy từ config
     rollout/rollout.py                  Multi-tick transitions, buffer
     rollout/parallel.py                 Hai môi trường, seed riêng, gộp theo thứ tự episode
@@ -63,10 +75,11 @@ src/acd_benchmark/
     tensorboard_logger.py              Scalars, config, histograms
 scripts/
   inspection/inspect_benchmark.py       Xem shape/features/actions; không train
-  training/train.py                    Một CLI cho cả ba encoder
+  training/train.py                    Một CLI cho cả năm encoder
   evaluation/evaluate.py               Final/best và các diagnostic
   analysis/summarize_main.py           Tổng hợp paired training seeds
   experiments/run_encoder_matrix.py    Lịch 30 runs; mặc định chỉ in kế hoạch
+  experiments/run_parallel_staged.py   Lịch 50 runs, năm seed/nhóm, 300k -> 500k
 configs/experiments/                   Một cấu hình main 500k CPU + CUDA
 tests/                                Regression/unit/integration tests
 docs/                                 Hướng dẫn, protocol và archive
@@ -163,29 +176,37 @@ evaluation `/compute/*`). `compute_summary.json` ghi thời gian toàn run sau k
 hoàn thành. Trên CPU, CUDA metrics là `null`, không phải 0. Không khôi phục được
 peak RAM/GPU cho run cũ. Định nghĩa và giới hạn: [Compute metrics](docs/COMPUTE_METRICS.md).
 
-### TTR của dịch vụ OT
+### Recovery recall của dịch vụ OT
 
-TTR đo số simulator ticks từ khi quan sát thấy dịch vụ OT ngừng hoạt động đến
-khi hoạt động lại; không phải thời gian loại bỏ Red khỏi host. `metrics_summary`
-trong JSON train/eval và các nhóm `cyber/` trên TensorBoard gồm:
+`ot_recovery_recall` là số lần gián đoạn OT đã phục hồi chia cho tổng số lần
+gián đoạn đã phục hồi và chưa phục hồi tại thời điểm quan sát. Đây là tỷ lệ hoàn
+thành phục hồi, không phải detection recall hay thời gian loại bỏ Red khỏi host.
+`metrics_summary` trong JSON train/eval và các nhóm `cyber/` trên TensorBoard gồm:
 
 | Metric | Giá trị đóng góp từ mỗi episode |
 |---|---|
-| `ot_ttr_completed_ticks` | TTR trung bình của các lần đã phục hồi; `None` nếu không có |
+| `ot_recovery_recall` | Đã phục hồi / (đã phục hồi + chưa phục hồi), trong [0, 1]; cao hơn tốt hơn |
 | `ot_recovery_count` | Số lần gián đoạn đã phục hồi |
 | `ot_unrecovered_count` | Số lần gián đoạn chưa phục hồi khi episode kết thúc |
-| `ot_recovery_rate` | Đã phục hồi / (đã phục hồi + chưa phục hồi); `None` nếu không có gián đoạn |
+
+Không có gián đoạn thì recall là `None`; có gián đoạn nhưng chưa phục hồi được
+lần nào thì recall là 0. Đơn vị đếm là lần gián đoạn, không phải host duy nhất.
 
 Mỗi episode có trọng số bằng nhau, sau đó mỗi training seed có trọng số bằng nhau.
-`std` cấp episode là độ lệch chuẩn của các giá trị episode (với TTR là các TTR
-trung bình), không phải độ lệch chuẩn của toàn bộ sự kiện gộp lại. `n`/`missing`
+`std` cấp episode là độ lệch chuẩn của các tỷ lệ từng episode, không gộp tất cả
+sự kiện rồi chia. `n`/`missing`
 đếm episode ở cấp đầu và seed ở cấp sau. TensorBoard bỏ qua `None` nhưng vẫn ghi
-`n`/`missing` và hai loại số đếm; không có điểm TTR không đồng nghĩa TTR bằng 0.
+`n`/`missing` và hai loại số đếm; không có điểm recall không đồng nghĩa recall bằng 0.
 
-TTR này chỉ mô tả những lần **đã phục hồi**, nên phải đọc cùng tỷ lệ phục hồi và số
-lần chưa phục hồi, không dùng một mình để xếp hạng policy. Các sự kiện chưa phục
-hồi giữ `ttr_ticks=None` và thời gian đã theo dõi trong `episode_cyber_metrics`;
-không gán thời gian theo dõi đó thành TTR. JSON/TensorBoard cũ không tự cập nhật.
+Recall bị giới hạn bởi thời gian episode: sự cố muộn có ít thời gian phục hồi hơn.
+Đọc cùng availability và số lần chưa phục hồi; không xem chưa phục hồi là không
+bao giờ phục hồi được. Event gốc vẫn giữ timestamp và `ttr_ticks` để audit; các ca
+chưa phục hồi giữ `ttr_ticks=None`, không gán thời gian đã theo dõi thành TTR.
+
+Metric mới thay TTR tổng hợp và dùng cùng công thức với `ot_recovery_rate` cũ.
+`aggregate_seeds()` đọc được key rate cũ và xuất recall; không đổi tên giá trị
+thời gian thành recall. JSON/TensorBoard cũ không tự cập nhật. Run đang chạy/resume
+giữ source commit đã khóa; không đổi source giữa chừng chỉ để đổi metric báo cáo.
 
 Diagnostic từng điều kiện, vẫn dùng CLI evaluate và output riêng:
 - --condition no_evidence: xóa sensor features của policy đã train Full.

@@ -1,6 +1,8 @@
 """Sample this process tree, not unrelated applications on the machine."""
 
 import platform
+import os
+from importlib.metadata import version
 from threading import Event, Thread
 from time import perf_counter, time
 
@@ -17,9 +19,12 @@ def runtime_metadata(device) -> dict:
         "processor": platform.processor(),
         "python": platform.python_version(),
         "torch": str(torch.__version__),
+        "numpy": version("numpy"),
+        "torch_geometric": version("torch-geometric"),
         "psutil": psutil.__version__,
         "logical_cpus": psutil.cpu_count(),
         "physical_cpus": psutil.cpu_count(logical=False),
+        "cpu_affinity_ids": sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
         "system_ram_bytes": psutil.virtual_memory().total,
         "torch_threads": torch.get_num_threads(),
         "device": str(device),
@@ -27,6 +32,8 @@ def runtime_metadata(device) -> dict:
         "gpu_name": torch.cuda.get_device_name(device) if device.type == "cuda" else None,
         "gpu_total_memory_bytes": gpu.total_memory if gpu is not None else None,
         "gpu_compute_capability": [gpu.major, gpu.minor] if gpu is not None else None,
+        "gpu_sm_count": gpu.multi_processor_count if gpu is not None else None,
+        "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES"),
         "cuda_matmul_allow_tf32": torch.backends.cuda.matmul.allow_tf32 if gpu is not None else None,
         "deterministic_algorithms": torch.are_deterministic_algorithms_enabled(),
         "resource_protocol": "process_tree_sampled_v1",

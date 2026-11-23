@@ -6,6 +6,8 @@ from acd_benchmark.cyber.cc4_structured_action_env import NUM_STRUCTURED_ACTIONS
 from acd_benchmark.rl.policies.gcn import StructuredGCNActorCritic
 from acd_benchmark.rl.policies.graphsage import StructuredGraphSAGEActorCritic
 from acd_benchmark.rl.policies.nodemlp import StructuredNodeMLPActorCritic
+from acd_benchmark.rl.policies.gin import StructuredGINActorCritic
+from acd_benchmark.rl.policies.gat import StructuredGATActorCritic
 
 
 def build_policy(config: Mapping):
@@ -34,6 +36,17 @@ def build_policy(config: Mapping):
             **common,
             sage_hidden_dim=int(config["sage_hidden_dim"]),
             sage_layers=int(config["sage_layers"]),
+        )
+    if policy_type == "structured_gin":
+        return StructuredGINActorCritic(
+            **common, gin_hidden_dim=int(config.get("gin_hidden_dim", 64)),
+            gin_layers=int(config.get("gin_layers", 2)),
+        )
+    if policy_type == "structured_gat":
+        return StructuredGATActorCritic(
+            **common, gat_hidden_dim=int(config.get("gat_hidden_dim", 128)),
+            gat_layers=int(config.get("gat_layers", 2)),
+            gat_heads=int(config.get("gat_heads", 4)),
         )
     raise ValueError(
         f"Unsupported policy {policy_type!r}; use the archive for legacy policies"
