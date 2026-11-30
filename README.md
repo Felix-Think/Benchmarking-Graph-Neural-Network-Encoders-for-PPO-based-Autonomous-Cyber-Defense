@@ -1,42 +1,35 @@
 # Benchmarking GNN Encoders for PPO-based Autonomous Cyber Defense
 
-Workspace nghiên cứu CAGE 4: so sánh encoder trên cùng observation, action scorer,
-PPO và ngân sách simulator ticks. Nhánh hiện tại chỉ giữ pipeline mới:
-**canonical schema v2, parser v4, structured NodeMLP/GCN/GraphSAGE/GIN/GAT**.
+Mã nguồn benchmark CAGE 4 của bài báo: **NodeMLP, GCN, GraphSAGE, GIN và
+GAT x Full/mixed-q x năm seed (42–46)**, với canonical schema v2, parser v4
+và structured actor-critic dùng chung. Kết quả chính gồm 50 lượt ở mốc
+danh nghĩa **300k simulator ticks** (301,396 ticks thực tế mỗi policy).
 
-Main benchmark: **NodeMLP/GCN/GraphSAGE x Full/mixed-q x seeds42–46**,
-**500k simulator ticks/policy**, lưu mốc100k/200k/300k/400k/500k.
-Cấu hình duy nhất: `configs/experiments/encoder_retention_500k_cuda.json`;
-protocol: `docs/ENCODER_RETENTION_PROTOCOL.md`.
-Một policy tại một thời điểm: 2 worker CPU thu thập4 episode/update, GPU CUDA
-cập nhật PPO; evaluation dùng CPU copy đã đồng bộ. Mỗi process dùng1 Torch/BLAS thread.
-Seed hành động riêng từng episode (`per_episode_v1`). PPO, GAE, reward,
-action mask và parameter budget giữ nguyên. Kết quả cũ trong runs/results được
-giữ riêng, không gộp timing M4 với CUDA hay đổi nhãn300k thành500k.
+- [Protocol của bài báo](docs/MAIN_PROTOCOL.md): thiết lập 300k, nguồn huấn
+  luyện đã khóa và quy tắc đánh giá.
+- [Notebook huấn luyện](notebooks/colab_five_seed_300k_resume_500k.ipynb):
+  clone `main`, checkout commit gốc của benchmark và dừng ở mốc 300k.
+  Xem [hướng dẫn staged run](docs/STAGED_PARALLEL_TRAINING.md) để thiết lập
+  môi trường CUDA, backup và resume. Mốc 500k là tùy chọn, không thuộc
+  kết quả chính của bài báo.
+- [Ablation A0–A3](docs/CANONICAL_ABLATIONS.md): đánh giá checkpoint cuối
+  300k với can thiệp quan sát hoặc encoder, không huấn luyện lại.
+- [Bằng chứng chẩn đoán CAGE 2](https://github.com/Felix-Think/Benchmarking-Graph-Neural-Network-Encoders-for-PPO-based-Autonomous-Cyber-Defense/tree/cea1621aaa32ee7da752c63e3caf1545fd3e38c9):
+  lưu riêng, không phải một phần của benchmark CAGE 4.
 
-Mở rộng năm encoder: `configs/experiments/five_seed_staged_300to500_cuda.json`
-chạy **NodeMLP/GCN/GraphSAGE/GIN/GAT x Full/mixed-q x năm seeds** thành 10 nhóm,
-mỗi nhóm năm seed song song trên 12 logical CPU và một GPU dùng chung.
-Notebook `notebooks/colab_five_seed_300k_resume_500k.ipynb` clone GitHub tại
-commit source đã khóa, dừng ở mốc 300k và chỉ chạy tiếp lên 500k sau khi duyệt.
-Không cần upload archive; repo private dùng Colab Secret `GITHUB_TOKEN` chỉ có
-quyền đọc Contents. Không tự chạy CUDA smoke test/pytest trong notebook này.
-Chi tiết backup, resume và phạm vi timing: `docs/STAGED_PARALLEL_TRAINING.md`.
-Đây là cấu hình chạy mới, không phải tuyên bố đã có kết quả năm encoder/năm seed.
-
-Không còn pipeline v1 chạy xen kẽ. Toàn bộ source/kết quả tiền-refactor nằm ở
-branch archive/canonical-v1-before-main-2026-09-07, commit 009e34b.
-Archive chỉ được commit local, chưa push.
+Checkpoint, log và kết quả thô của benchmark 300k được lưu trong gói artifact
+riêng, không nằm trong bản hợp nhất mã nguồn này. Không dùng các lượt chạy
+lịch sử 500k để thay thế kết quả 300k.
 
 ## Bắt đầu đọc
 
-1. [Đọc từng bước để làm chủ code](</Users/felix/Documents/Cybersecurity_Research_Topic/Topic_1/Benchmarking Graph Neural Network Encoders for PPO-based Autonomous Cyber Defense under Partial Observability/Code/Benchmarking Graph Neural Network Encoders for PPO-based Autonomous Cyber Defense under Partial Observability/docs/CODE_READING_GUIDE.md>): đi theo observation -> action -> rollout -> PPO.
-2. [Phạm vi benchmark hiện tại](</Users/felix/Documents/Cybersecurity_Research_Topic/Topic_1/Benchmarking Graph Neural Network Encoders for PPO-based Autonomous Cyber Defense under Partial Observability/Code/Benchmarking Graph Neural Network Encoders for PPO-based Autonomous Cyber Defense under Partial Observability/docs/MAIN_PROTOCOL.md>): ngân sách, seed, claim và giới hạn.
-3. [Tra cứu v1 và mapping cũ/mới](</Users/felix/Documents/Cybersecurity_Research_Topic/Topic_1/Benchmarking Graph Neural Network Encoders for PPO-based Autonomous Cyber Defense under Partial Observability/Code/Benchmarking Graph Neural Network Encoders for PPO-based Autonomous Cyber Defense under Partial Observability/docs/ARCHIVE.md>): xem lịch sử mà không đổi working tree.
-4. [Kiểm chứng trước/sau dọn](</Users/felix/Documents/Cybersecurity_Research_Topic/Topic_1/Benchmarking Graph Neural Network Encoders for PPO-based Autonomous Cyber Defense under Partial Observability/Code/Benchmarking Graph Neural Network Encoders for PPO-based Autonomous Cyber Defense under Partial Observability/docs/REFACTOR_VALIDATION.md>): test và tái lập số học.
+1. [Đọc từng bước để làm chủ code](docs/CODE_READING_GUIDE.md): observation -> action -> rollout -> PPO.
+2. [Tra cứu v1 và mapping cũ/mới](docs/ARCHIVE.md): lịch sử trước refactor.
+3. [Kiểm chứng trước/sau refactor](docs/REFACTOR_VALIDATION.md): test và tái lập số học.
 
 **NodeMLP không phải Flat MLP flatten toàn graph.** Nó là MLP dùng chung trên từng
-node với cùng action head như GCN. Main hiện so sánh có/không message passing.
+node với cùng action head như GCN. So sánh encoder không thay thế ablation A3
+trên cùng checkpoint.
 GraphSAGE hiện tại dùng cùng structured head; bản v1 có head khác nằm trong archive.
 
 ## Cấu trúc
@@ -77,10 +70,11 @@ scripts/
   inspection/inspect_benchmark.py       Xem shape/features/actions; không train
   training/train.py                    Một CLI cho cả năm encoder
   evaluation/evaluate.py               Final/best và các diagnostic
+  evaluation/run_canonical_ablations.py  Matched A0-A3 trên checkpoint cuối 300k
   analysis/summarize_main.py           Tổng hợp paired training seeds
-  experiments/run_encoder_matrix.py    Lịch 30 runs; mặc định chỉ in kế hoạch
-  experiments/run_parallel_staged.py   Lịch 50 runs, năm seed/nhóm, 300k -> 500k
-configs/experiments/                   Một cấu hình main 500k CPU + CUDA
+  experiments/run_encoder_matrix.py    Lịch 30 runs của cấu hình 500k cũ
+  experiments/run_parallel_staged.py   Lịch 50 runs, năm seed/nhóm, dừng tại 300k
+configs/experiments/                   Cấu hình staged 300k và cấu hình lịch sử
 tests/                                Regression/unit/integration tests
 docs/                                 Hướng dẫn, protocol và archive
 results/qualification/                Bằng chứng qualification trước-refactor
@@ -91,7 +85,7 @@ CybORG/                               Vendor CAGE 4; không cần đọc toàn b
 Các file __init__.py đánh dấu package, không chứa thuật toán.
 pyproject.toml định nghĩa package/dependencies; uv.lock khóa toàn bộ môi trường;
 .python-version chọn Python3.10; .gitignore giữ cache/checkpoint ngoài commit main.
-[CybORG provenance](</Users/felix/Documents/Cybersecurity_Research_Topic/Topic_1/Benchmarking Graph Neural Network Encoders for PPO-based Autonomous Cyber Defense under Partial Observability/Code/Benchmarking Graph Neural Network Encoders for PPO-based Autonomous Cyber Defense under Partial Observability/CybORG_UPSTREAM.md>) ghi nguồn và bản vá đang giữ.
+[CybORG provenance](CybORG_UPSTREAM.md) ghi nguồn và bản vá đang giữ.
 Workspace .code-workspace chỉ phục vụ editor.
 
 ## Môi trường và kiểm tra nhanh
@@ -127,13 +121,11 @@ uvr python -m scripts.training.train \
 Đổi encoder thành gcn và **đổi run-dir** để thử GCN. CLI không ghi đè run đã có
 config.json. Để tiếp tục run đã có, dùng --resume; xem docs/RESUME.md.
 
-Cấu hình main: 500k ticks, generator steps500, 4 episodes/update,
-reward-scale .01, entropy .001, target KL .015, random_host, official mask,
-TTL5/20. NodeMLP/GCN119881 tham số, GraphSAGE119817 tham số.
-CLI train đơn lẻ vẫn hỗ trợ CPU để kiểm thử; main dùng cấu hình CUDA bên trên.
-PPO, rollout, TensorBoard không bị thay thuật toán trong refactor.
+Để tái lập bộ 300k của bài, dùng notebook staged hoặc CLI trong
+[STAGED_PARALLEL_TRAINING.md](docs/STAGED_PARALLEL_TRAINING.md), không dùng
+cấu hình smoke ở trên.
 
-## Chạy main tuần tự sau khi đã đọc và duyệt
+## Chạy cấu hình 500k lịch sử
 
 Xem kế hoạch, chưa train:
 
@@ -144,9 +136,8 @@ uvr python -m scripts.experiments.run_encoder_matrix \
 ```
 
 Thêm `--foreground` để chạy sau khi CUDA smoke test thành công trên NVIDIA GPU.
-Có thể dùng `--seeds 42` để chạy sáu cấu hình của một seed. Không tự chạy trong
-lần dọn này. Budget thực tế vượt nhẹ để hoàn tất episode; đây là so sánh
-fixed-budget, không phải khẳng định đã hội tụ.
+Có thể dùng `--seeds 42` để chạy sáu cấu hình của một seed. Đây không phải
+ma trận năm encoder tại mốc 300k của bài báo.
 
 ## Evaluation và TensorBoard
 
@@ -235,7 +226,7 @@ khác hoàn toàn can thiệp observation tại evaluation.
 | evaluation_comparison.json | Hai mode trên cùng eval seeds |
 | tensorboard/ | Training losses, KL/entropy, returns, validation |
 
-Tổng hợp ma trận hiện tại:
+Kiểm tra ma trận 500k lịch sử:
 
 ```zsh
 uvr python -m scripts.analysis.matrix_status \
@@ -245,7 +236,7 @@ uvr python -m scripts.analysis.matrix_status \
 Đọc analysis_summary.json theo encoder/regime/q. Training seed là đơn vị
 thống kê, không coi30 evaluation episodes là30 lần train độc lập.
 
-## Chạy CPU + CUDA Trên Colab
+## Notebook Colab Cho Cấu Hình 500k Lịch Sử
 
 Pipeline CUDA dùng hai worker CPU thu thập bốn episode/update và GPU cập nhật
 PPO. Evaluation dùng bản sao policy trên CPU, đồng bộ từ learner. Không thêm

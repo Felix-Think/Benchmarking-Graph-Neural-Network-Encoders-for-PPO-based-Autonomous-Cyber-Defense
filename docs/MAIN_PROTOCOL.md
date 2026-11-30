@@ -1,62 +1,41 @@
-# Main Benchmark: 500k CPU + CUDA
+# Paper Benchmark: Five Encoders at 300k Ticks
 
-Cấu hình thực thi duy nhất:
-`configs/experiments/encoder_retention_500k_cuda.json`.
-Protocol chi tiết: [ENCODER_RETENTION_PROTOCOL.md](ENCODER_RETENTION_PROTOCOL.md).
+The paper uses the final **300k stage** of the five-encoder benchmark. The
+training source is pinned to `64daf9ff389cbdb93560a66cbf45cfcf3b3faa71`.
+The current branch also includes the evaluation-time ablation code; it is not
+the original training snapshot.
 
-| Thành phần | Cấu hình |
+| Component | Setting |
 |---|---|
-| Encoders | NodeMLP, GCN, mean GraphSAGE; cùng structured action head |
-| Parameters | 119881 / 119881 / 119817 |
-| Environment | CAGE 4, random_host; 5 Blue agents dùng chung policy |
-| Observation | Canonical v2, parser v4; 5185 features, 242 action slots |
-| Training regimes | Full q=1; mixed-q uniform {1,.75,.5,.25} |
-| Masking | Persistent fixed-budget host masking sau memory update |
-| Reward/action mask | Native reward; reward scale .01 trước GAE; official mask |
-| Training seeds | 42,43,44,45,46; 30 runs |
-| Budget | 500000 simulator ticks danh nghĩa mỗi policy |
-| Milestones | 100k,200k,300k,400k,500k; không restart giữa các mốc |
-| Rollout | 2 CPU workers, 4 episodes/update, generator steps500 |
-| Learner | CUDA FP32; TF32 off; không AMP |
-| Evaluation | CPU copy đồng bộ; stochastic chính, greedy phụ; tách riêng từng q |
-| Validation | Seeds20000; 10 episodes/q ở milestone; periodic q=1 mỗi25 updates |
-| Final test | Seeds10000; 30 episodes/q; final checkpoint là kết quả chính |
-| Thống kê | Mean/sample std giữa 5 training seeds; báo cáo missing |
-| Compute | Wall/CPU time, peak RAM, peak CUDA allocated/reserved; cùng hardware |
+| Encoders | NodeMLP, GCN, mean GraphSAGE, GAT, and GIN; shared structured action heads |
+| Environment | CAGE 4, `random_host`; five Blue agents share one policy per run |
+| Observation | Canonical v2, parser v4; 79 node features and 242 action slots |
+| Training regimes | Full uses q=1; mixed-q samples uniformly from {1, 0.75, 0.5, 0.25} per episode |
+| Masking | Persistent fixed-budget host masking after canonical memory updates |
+| Training seeds | 42--46 for each encoder and regime; 50 runs |
+| Paper checkpoint | 300,000-tick threshold; 301,396 committed ticks, 604 episodes, and 151 PPO updates per run |
+| Training resources | Shared NVIDIA L4, 12 logical CPUs; up to five concurrent seed runs, two CPU workers per seed |
+| Final evaluation | 30 CPU episodes per retention level and mode; environment seeds 10000--10029 |
+| Model selection | 300k stage checkpoint, not the highest-scoring validation checkpoint |
+| Aggregation | Average within each policy first, then report mean and sample SD across training seeds |
 
-Hyperparameters PPO, schema, reward, mask và parameter budget không thay đổi.
-So sánh cùng ngân sách không đồng nghĩa mỗi encoder đã hội tụ ở 500k.
-Số ticks thực tế cuối run dự kiến500497; dùng số trong training_summary.json.
+Use the [staged Colab notebook](../notebooks/colab_five_seed_300k_resume_500k.ipynb)
+or the 300k CLI command in [Staged Parallel Training](STAGED_PARALLEL_TRAINING.md).
+The staged configuration sets a final scheduler budget of 500k from
+initialization and stops at an update boundary after crossing 300k.
+Do not change that internal budget to 300k when reproducing the paper
+checkpoint. The optional continuation to 500k is not part of the paper.
 
-## Giới Hạn
+The original run bundle contains `manifest.json`,
+`source_snapshot.tar.gz`, and the `stages/step_300000` checkpoint and
+evaluation directories. The snapshot and archived run configurations are the
+reproduction reference. Large checkpoints and raw evaluation logs are stored
+separately from the Git source tree. To evaluate those checkpoints with A0--A3,
+use [Canonical Ablations](CANONICAL_ABLATIONS.md) on the current branch.
 
-- NodeMLP là MLP dùng chung trên từng node, không phải flatten toàn graph.
-- random_host đổi discovery pivot, không phải held-out physical topology.
-- q=1 vẫn là partial observation native. Host masking không phải sensor-only:
-  topology/global/action mask giữ nguyên; memory vẫn cập nhật.
-- Qualification Full/NoEvidence trước đây trên NodeMLP không chứng minh mọi GNN
-  học dynamic evidence hay sẽ vượt NodeMLP.
-- OT recovery recall = completed / (completed + unrecovered), không phải detection
-  recall; không có sự cố thì None. Đọc cùng availability và unrecovered.
-  Event TTR gốc vẫn được giữ; kết quả cũ dùng ot_recovery_rate có cùng công thức.
-- Resume từ latest_checkpoint.pt sau update hoàn tất; xem RESUME.md.
-  Không bảo đảm bitwise giữa các GPU; run cũ thiếu checkpoint mới không tự resume.
-- Không gộp timing M4 cũ với CUDA mới; không tuning theo final-test scores.
-- Giữ kết quả và source snapshots lịch sử trong runs/results; không đổi nhãn
-  kết quả300k thành500k.
-
-## Thực Hiện
-
-1. Chạy tests, sau đó smoke_cuda trên NVIDIA GPU thực.
-2. Xem kế hoạch bằng scripts.experiments.run_encoder_matrix (mặc định không train).
-3. Chỉ thêm --foreground hoặc --launch khi sẵn sàng chạy; dùng run-root mới.
-4. Báo cáo riêng encoder/regime/q, checkpoint selection và hardware metadata.
-
-Lần dọn cấu hình này không khởi chạy training.
-
-## Resume Và Log Tiến Độ
-
-Xem [RESUME.md](docs/RESUME.md). Notebook dùng RESUME=True để tiếp tục cùng run.
-latest_checkpoint.pt lưu sau mỗi PPO update và validation hoàn tất; không tiếp tục
-giữa một episode. Log mỗi50 episode ticks; PPO loss/KL in sau mỗi update.
-Run cũ không có checkpoint phục hồi mới phải giữ riêng, không tự chạy lại từ đầu.
+At q=1, Blue still has only native partial observations. NodeMLP has no encoder
+message passing, but its edge action head receives relation inputs. The
+ablation tests reliance at evaluation time, not training without propagation.
+Compute measurements describe a shared training pipeline, not encoder-only
+time or billed GPU-hours. The historical [500k protocol](ENCODER_RETENTION_PROTOCOL.md)
+is retained separately and is not used to report the paper's 300k results.

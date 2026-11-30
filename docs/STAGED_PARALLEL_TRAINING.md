@@ -1,7 +1,7 @@
 # Five-seed 300k stage with optional continuation to 500k
 
 Entry point: `notebooks/colab_five_seed_300k_resume_500k.ipynb`.
-The notebook clones the full `main-benchmark` source from GitHub and checks out
+The notebook clones the full `main` branch from GitHub and checks out
 its pinned `SOURCE_COMMIT`. No archive upload is required. Private repositories
 use a read-only `GITHUB_TOKEN` from Colab Secrets, passed to Git through its
 process environment without storing credentials in the remote URL or config.
@@ -13,7 +13,7 @@ The default matrix is NodeMLP, GCN, GraphSAGE, GIN and GAT, both Full and
 mixed-q, with training seeds 42--46. There are 50 policies, processed as ten
 sequential cohorts of five parallel seeds. The 300k stage alone requests
 15 million training ticks, excluding validation/evaluation; multiple Colab
-runtimes may be needed. No training is started by preparing these files.
+runtimes may be needed. The paper reports the 300k stage only.
 
 ## Stage semantics
 
@@ -104,7 +104,8 @@ All configured initial cohorts must finish; all five seeds continue together.
 No optimizer reset or new random initialization is performed. The same
 training seeds observed at two budgets are not ten independent replications.
 
-CLI equivalents, from the locked repository environment:
+CLI equivalents, from the locked environment at the original training commit
+`64daf9ff389cbdb93560a66cbf45cfcf3b3faa71`:
 
 ```sh
 uv run --no-sync python -u -m scripts.experiments.run_parallel_staged \
