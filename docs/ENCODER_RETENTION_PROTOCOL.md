@@ -1,11 +1,12 @@
-# Encoder x Observation-Retention Benchmark
+# Historical 500k Encoder Retention Protocol
 
-Protocol approved in this conversation: three encoders, two training regimes,
-five training seeds, sequential execution to 500000 simulator ticks using CPU rollout and a CUDA learner.
+This historical protocol covers three encoders, two training regimes, and
+five seeds trained sequentially to 500,000 simulator ticks. For the paper's
+five-encoder 300k stage, use [MAIN_PROTOCOL.md](MAIN_PROTOCOL.md).
 
 ## Frozen Configuration
 
-The single active configuration is `configs/experiments/encoder_retention_500k_cuda.json`.
+The sequential configuration is `configs/experiments/encoder_retention_500k_cuda.json`.
 This replaces the old 300k configurations and two-encoder launcher. Start new run
 directories; preserve historical logs/checkpoints and do not relabel them as 500k.
 Resume the same run with --resume --foreground; see RESUME.md.
@@ -131,7 +132,7 @@ events. Training episodes use changing policies; pooled training summaries are
 descriptive, not final-policy evaluation scores. No untested convergence claim.
 Compute metrics include rollout/update/evaluation wall time, CPU time, sampled
 process-tree peak RAM and learner CUDA peak allocated/reserved memory. Compare
-on the same hardware/software allocation; see COMPUTE_METRICS.md and COLAB_CUDA.md.
+on the same hardware/software allocation; see [COMPUTE_METRICS.md](COMPUTE_METRICS.md).
 Earlier evidence qualification does not prove all new encoders exploit evidence
 or that every retention level is learnable.
 

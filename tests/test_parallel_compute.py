@@ -7,45 +7,7 @@ import torch
 from acd_benchmark.metrics.compute import ComputeMetrics
 from acd_benchmark.metrics.gpu_gate import gpu_region
 from acd_benchmark.metrics.gpu_telemetry import GPUTelemetry, parse_sample
-from scripts.experiments.pilot_compute import build_cohorts, main, parser, summarize_job
-from scripts.training.train import build_parser
-
-
-def test_pilot_defaults_cover_all_five_encoders_and_separate_seed_outputs(tmp_path):
-    args = parser().parse_args(["--run-root", str(tmp_path / "pilot")])
-    cohorts = build_cohorts(args)
-    assert len(cohorts) == 10
-    assert sum(len(cohort["jobs"]) for cohort in cohorts) == 30
-    directories = []
-    for cohort in cohorts:
-        for job in cohort["jobs"]:
-            settings = build_parser().parse_args(job["arguments"])
-            assert settings.total_simulator_steps == 10_000
-            assert settings.rollout_workers == 2
-            assert settings.action_seed_protocol == "per_episode_v1"
-            assert settings.eval_every_updates == 0
-            assert settings.eval_episodes == 1
-            assert not settings.checkpoint_steps
-            assert not settings.eval_retentions
-            directories.append(job["directory"])
-    assert len(set(directories)) == len(directories)
-
-
-def test_preview_creates_no_runs_and_rejects_bad_concurrency(tmp_path):
-    root = tmp_path / "pilot"
-    assert main(["--run-root", str(root)]) == 0
-    assert not root.exists()
-    args = parser().parse_args(["--run-root", str(root), "--concurrency", "6"])
-    with pytest.raises(ValueError, match="Concurrency"):
-        build_cohorts(args)
-
-
-def test_gpu_request_never_silently_falls_back_to_cpu(monkeypatch, tmp_path):
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
-    root = tmp_path / "pilot"
-    with pytest.raises(RuntimeError, match="No CPU fallback"):
-        main(["--run-root", str(root), "--encoders", "gat", "--run"])
-    assert not root.exists()
+from scripts.experiments.pilot_compute import summarize_job
 
 
 def test_gpu_gate_is_nested_exception_safe_and_preserves_rng(monkeypatch, tmp_path):

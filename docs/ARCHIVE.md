@@ -5,8 +5,7 @@
 - Gồm source trước dọn, v1 và các bước v2/v4 có sẵn, configs, kết quả,
   checkpoint, log, TensorBoard trong runs/.
 - Đây là snapshot tiền-refactor có chứa v1, không phải thời điểm “v1 thuần”.
-- Nhánh làm việc: main-benchmark.
-- Chỉ Git local; chưa push remote.
+- Nhánh archive này là bản lưu local; nhánh `main` là mã nguồn của bài báo.
 
 ## Đọc không đổi working tree
 
@@ -24,7 +23,9 @@ Không load checkpoint v1 với parser v4 chỉ vì tensor shape khớp.
 
 runs/ vẫn còn trên máy nhưng không track trong main. Snapshot archive vẫn track
 checkpoint/log cũ. Report cũ còn ở runs/_archive_reports_pre_main_2026-09-07/.
-Sáu report bằng chứng được sao nguyên vào results/qualification/.
+Sáu report qualification và các notebook pilot trước khi dọn nằm ở commit
+`1e206bcf3f2c37f28e39c07d855c5aeb259d07ca`, không còn trong cây `main` hiện tại.
+`git show 1e206bc:results/README.md` ghi phạm vi của các report đó.
 
 Không dùng git clean -fdx: sẽ xóa cả dữ liệu ignored và môi trường Python.
 Không xóa archive khi chưa có backup khác.

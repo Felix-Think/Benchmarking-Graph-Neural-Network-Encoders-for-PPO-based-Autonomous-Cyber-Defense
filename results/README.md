@@ -1,11 +1,11 @@
-# Kết quả giữ trong nhánh main
+# Experiment Artifacts
 
-qualification/ chứa sáu file bằng chứng trước-refactor, sao nguyên từ snapshot
-009e34b. Chúng không phải một đợt main vừa chạy.
+Git tracks only this index under `results/`. Store checkpoints, logs, raw
+evaluation records, and generated summaries in separate experiment bundles.
+The paper uses the 300k checkpoint grid and matched A0--A3 evaluations
+described in the [benchmark protocol](../docs/MAIN_PROTOCOL.md) and
+[ablation protocol](../docs/CANONICAL_ABLATIONS.md).
 
-Đọc [quyết định fixed-budget](</Users/felix/Documents/Cybersecurity_Research_Topic/Topic_1/Benchmarking Graph Neural Network Encoders for PPO-based Autonomous Cyber Defense under Partial Observability/Code/Benchmarking Graph Neural Network Encoders for PPO-based Autonomous Cyber Defense under Partial Observability/docs/MAIN_PROTOCOL.md>) trước các nhãn Ready/Blocked
-trong report lịch sử. Hội tụ chưa được chứng minh; người dùng chọn so sánh cùng
-ngân sách thay cho claim convergence.
-
-Các report khác nằm trong branch archive và bản local ở
-runs/_archive_reports_pre_main_2026-09-07/. Không xóa bằng chứng bất lợi.
+The older qualification reports remain available in the immutable
+[pre-cleanup source tree](https://github.com/Felix-Think/Benchmarking-Graph-Neural-Network-Encoders-for-PPO-based-Autonomous-Cyber-Defense/tree/1e206bcf3f2c37f28e39c07d855c5aeb259d07ca/results/qualification).
+Those reports are not runs of the paper's final five-encoder benchmark.

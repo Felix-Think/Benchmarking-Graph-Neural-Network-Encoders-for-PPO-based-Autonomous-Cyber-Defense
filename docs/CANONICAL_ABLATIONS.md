@@ -29,15 +29,19 @@ checkpoints, simulator connectivity, action eligibility and reward are unchanged
 
 ## Run and resume
 
-Use a clean checkout of the current source and its Python 3.10 environment.
-The original evaluation's source fingerprint is
+For the exact archived evaluation source, use a clean checkout of commit
+`1e206bcf3f2c37f28e39c07d855c5aeb259d07ca` with its Python 3.10 environment.
+Its evaluation source fingerprint is
 `d3411218aaa882abb5ad23d2a5b3c0a597c93d0f0a99964c9f55aebd4b033ec9`.
-Provide the
-separately archived training bundle or a reproduction of the original 300k
-stage. The bundle must have `manifest.json` and `source_snapshot.tar.gz` at
-its root, and a `stages/step_300000` directory containing per-run configs
-and final checkpoints. Use a new output directory so the published experiment
-artifacts are not overwritten.
+The current branch retains the same evaluator but uses a new fingerprint
+after removing unrelated pilot files and tests. It can start a fresh run;
+resuming an archived run requires the matching source and manifest.
+
+Provide the separately archived training bundle or a reproduction of the
+original 300k stage. The bundle must have `manifest.json` and
+`source_snapshot.tar.gz` at its root, and a `stages/step_300000` directory
+containing per-run configs and final checkpoints. Use a new output directory
+so the published experiment artifacts are not overwritten.
 
 ```bash
 TRAIN_ROOT=runs/cage4_paper_300k

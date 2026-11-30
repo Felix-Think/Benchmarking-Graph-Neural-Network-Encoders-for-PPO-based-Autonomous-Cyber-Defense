@@ -187,8 +187,9 @@ Tự trả lời: periodic evaluation có đổi RNG training không? Budget th�
 
 ## 12. Evaluation và các điều kiện phụ
 
-Files: [src/acd_benchmark/rl/ppo/evaluation.py](</Users/felix/Documents/Cybersecurity_Research_Topic/Topic_1/Benchmarking Graph Neural Network Encoders for PPO-based Autonomous Cyber Defense under Partial Observability/Code/Benchmarking Graph Neural Network Encoders for PPO-based Autonomous Cyber Defense under Partial Observability/src/acd_benchmark/rl/ppo/evaluation.py>),
-[scripts/evaluation/evaluate.py](</Users/felix/Documents/Cybersecurity_Research_Topic/Topic_1/Benchmarking Graph Neural Network Encoders for PPO-based Autonomous Cyber Defense under Partial Observability/Code/Benchmarking Graph Neural Network Encoders for PPO-based Autonomous Cyber Defense under Partial Observability/scripts/evaluation/evaluate.py>), [scripts/analysis/summarize_main.py](</Users/felix/Documents/Cybersecurity_Research_Topic/Topic_1/Benchmarking Graph Neural Network Encoders for PPO-based Autonomous Cyber Defense under Partial Observability/Code/Benchmarking Graph Neural Network Encoders for PPO-based Autonomous Cyber Defense under Partial Observability/scripts/analysis/summarize_main.py>).
+Files: [evaluation.py](../src/acd_benchmark/rl/ppo/evaluation.py),
+[evaluate.py](../scripts/evaluation/evaluate.py), and
+[run_canonical_ablations.py](../scripts/evaluation/run_canonical_ablations.py).
 
 Đọc evaluate_policy_modes, evaluate_policy_with_preserved_rng.
 Hai mode dùng cùng environment seeds nhưng chọn action khác nhau.

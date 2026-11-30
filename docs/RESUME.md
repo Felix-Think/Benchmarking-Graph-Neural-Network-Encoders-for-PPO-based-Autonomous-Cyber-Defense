@@ -6,16 +6,14 @@ calling this resume mode: the earlier partial final update changes grouping.
 
 ## Colab
 
-1. Keep SEED and RUN_TAG unchanged.
-2. Set RESUME=True, reconnect GPU, clone the pinned source, install, run CUDA tests,
-   and mount the same Drive.
-3. Launch the queue. Finished cells are skipped; an interrupted cell restores
-   latest_checkpoint.pt. A not-yet-started cell starts normally.
-4. Do not run another notebook with the same output root.
+For the paper's five-seed run, follow the reconnect procedure in
+[Staged Parallel Training](STAGED_PARALLEL_TRAINING.md). Keep the same pinned
+source, run tag, seeds, and Drive backup. In the staged notebook, set
+`RESUME=True`. The staged CLI uses `--resume` with the original run and
+backup directories. Do not use the same run tag from two Colab runtimes.
 
-CLI: append --resume --foreground to scripts.experiments.run_encoder_matrix
-with the original --run-root. For a standalone cell use scripts.training.train
-with all original arguments plus --resume.
+For a standalone cell use `scripts.training.train` with all original
+arguments plus `--resume`.
 
 ## Recovery Contract
 
@@ -42,10 +40,9 @@ Old e2a55dc runs lack the new committed latest checkpoint. They cannot be silent
 converted into resumable runs. Preserve their outputs and explicitly start a new
 run root if needed. A milestone/best checkpoint is not interchangeable with latest.
 
-CPU tests compare uninterrupted versus resumed parameters, optimizer, RNG, metrics
-and mixed-q episodes for all three encoders. CUDA resume checks are in smoke_cuda
-and must pass on actual hardware. CUDA/GNN nondeterminism and hardware changes
-mean cross-device bitwise equivalence is not promised.
+CPU staged-resume tests compare uninterrupted and resumed trajectories for all
+five encoders. CUDA tests require actual GPU hardware. CUDA/GNN nondeterminism
+and hardware changes mean cross-device bitwise equivalence is not promised.
 
 Compute counters restored from the checkpoint cover committed work only, not
 replayed work or downtime. compute_summary wall times cover the current session.

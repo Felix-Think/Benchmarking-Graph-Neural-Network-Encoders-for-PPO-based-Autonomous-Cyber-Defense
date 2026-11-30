@@ -71,14 +71,13 @@ scripts/
   training/train.py                    Một CLI cho cả năm encoder
   evaluation/evaluate.py               Final/best và các diagnostic
   evaluation/run_canonical_ablations.py  Matched A0-A3 trên checkpoint cuối 300k
-  analysis/summarize_main.py           Tổng hợp paired training seeds
-  experiments/run_encoder_matrix.py    Lịch 30 runs của cấu hình 500k cũ
+  experiments/run_encoder_matrix.py    Hàm snapshot/manifest dùng chung
   experiments/run_parallel_staged.py   Lịch 50 runs, năm seed/nhóm, dừng tại 300k
 configs/experiments/                   Cấu hình staged 300k và cấu hình lịch sử
 tests/                                Regression/unit/integration tests
 docs/                                 Hướng dẫn, protocol và archive
-results/qualification/                Bằng chứng qualification trước-refactor
 runs/                                 Checkpoint/log local; ignored trên main
+results/                              Artifact local; ignored ngoài README.md
 CybORG/                               Vendor CAGE 4; không cần đọc toàn bộ ngay
 ```
 
@@ -90,14 +89,13 @@ Workspace .code-workspace chỉ phục vụ editor.
 
 ## Môi trường và kiểm tra nhanh
 
-Dùng thư mục repo này làm working directory. Giữ Python3.10 và uv.lock, không tự
-nâng NumPy/Torch để “sửa warning”. Sau clone mới dùng uv sync --locked; trên máy
-hiện tại dùng alias uvr của zsh.
+Dùng thư mục repo này làm working directory. Sau khi clone, dùng
+`uv sync --locked` với Python 3.10 và `uv.lock`.
 
 ```zsh
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONHASHSEED=42
-uvr python -m scripts.inspection.inspect_benchmark --seed 123 --steps 10
-uvr python -m pytest tests -q
+uv run --no-sync python -m scripts.inspection.inspect_benchmark --seed 123 --steps 10
+uv run --no-sync python -m pytest tests -q
 ```
 
 Inspection in shape 5185, 242 action slots, feature names và vài random steps.
@@ -110,7 +108,7 @@ mới là lỗi cần xử lý, không phải mọi warning.
 Ví dụ smoke dưới đây chỉ kiểm tra plumbing, không dùng làm kết quả nghiên cứu:
 
 ```zsh
-uvr python -m scripts.training.train \
+uv run --no-sync python -m scripts.training.train \
   --encoder nodemlp --seed 42 \
   --total-simulator-steps 1000 --episode-steps 100 \
   --episodes-per-update 2 --eval-every-updates 2 \
@@ -125,19 +123,15 @@ config.json. Để tiếp tục run đã có, dùng --resume; xem docs/RESUME.md
 [STAGED_PARALLEL_TRAINING.md](docs/STAGED_PARALLEL_TRAINING.md), không dùng
 cấu hình smoke ở trên.
 
-## Chạy cấu hình 500k lịch sử
-
-Xem kế hoạch, chưa train:
+## Kiểm tra kế hoạch benchmark 300k
 
 ```zsh
-uvr python -m scripts.experiments.run_encoder_matrix \
-  --config configs/experiments/encoder_retention_500k_cuda.json \
-  --run-root runs/encoder_retention_500k_5seeds_cuda
+uv run --no-sync python -m scripts.experiments.run_parallel_staged \
+  --stage-ticks 300000 --no-bind-cpus --run-root runs/cage4_paper_300k
 ```
 
-Thêm `--foreground` để chạy sau khi CUDA smoke test thành công trên NVIDIA GPU.
-Có thể dùng `--seeds 42` để chạy sáu cấu hình của một seed. Đây không phải
-ma trận năm encoder tại mốc 300k của bài báo.
+Lệnh trên chỉ in kế hoạch. Để chạy thực nghiệm gốc, dùng notebook hoặc hướng
+dẫn staged đã khóa commit; không tắt CPU affinity trong lượt đo chi phí.
 
 ## Evaluation và TensorBoard
 
@@ -145,12 +139,12 @@ Train luôn đánh giá final cả stochastic và greedy, xuất ba JSON trong s
 Chạy lại final/best bằng một file output mới:
 
 ```zsh
-uvr python -m scripts.evaluation.evaluate \
-  --run-dir runs/encoder_retention_500k_5seeds_cuda/nodemlp/full --seed 42 \
+uv run --no-sync python -m scripts.evaluation.evaluate \
+  --run-dir runs/cage4_paper_300k/stages/step_300000/nodemlp/full --seed 42 \
   --checkpoint final --episodes 30 --eval-seed 10000 \
-  --output runs/encoder_retention_500k_5seeds_cuda/nodemlp/full/seed_42/recheck_final.json
+  --output results/recheck_nodemlp_full_seed42.json
 
-uvr tensorboard --logdir runs/encoder_retention_500k_5seeds_cuda --port 6006
+uv run --no-sync tensorboard --logdir runs/cage4_paper_300k --port 6006
 ```
 
 Mở http://localhost:6006 sau khi bạn chạy TensorBoard.
@@ -224,34 +218,13 @@ khác hoàn toàn can thiệp observation tại evaluation.
 | evaluation_stochastic.json | Raw return và action counts, mode chính |
 | evaluation_deterministic.json | Raw return greedy, diagnostic |
 | evaluation_comparison.json | Hai mode trên cùng eval seeds |
+| evaluation_retention.json | Return và chỉ số vận hành cho từng mức q |
 | tensorboard/ | Training losses, KL/entropy, returns, validation |
 
-Kiểm tra ma trận 500k lịch sử:
-
-```zsh
-uvr python -m scripts.analysis.matrix_status \
-  --run-root runs/encoder_retention_500k_5seeds_cuda
-```
-
-Đọc analysis_summary.json theo encoder/regime/q. Training seed là đơn vị
-thống kê, không coi30 evaluation episodes là30 lần train độc lập.
-
-## Notebook Colab Cho Cấu Hình 500k Lịch Sử
-
-Pipeline CUDA dùng hai worker CPU thu thập bốn episode/update và GPU cập nhật
-PPO. Evaluation dùng bản sao policy trên CPU, đồng bộ từ learner. Không thêm
-thí nghiệm CPU đối chứng và không thay đổi dữ liệu các run cũ.
-
-- Notebook: [colab_cuda.ipynb](notebooks/colab_cuda.ipynb).
-- Hướng dẫn: [COLAB_CUDA.md](docs/COLAB_CUDA.md).
-- Cấu hình: [encoder_retention_500k_cuda.json](configs/experiments/encoder_retention_500k_cuda.json).
-
-```zsh
-uvr python -m scripts.experiments.package_colab
-```
-
-Upload archive trong `dist/` cùng notebook lên Colab. Phải chạy smoke test CUDA
-thành công trước khi chạy dài; test trên M4 không xác nhận được GPU.
+Đọc `evaluation_retention.json` ở checkpoint cuối 300k theo encoder, chế
+độ, seed và mức q. Training seed là đơn vị thống kê; 30 episode đánh giá
+không phải 30 lượt huấn luyện độc lập. Xem [chỉ mục artifact](results/README.md)
+để tra dữ liệu lịch sử mà không đưa các lượt chạy cũ trở lại nhánh main.
 
 ## Điều chưa được kết luận
 

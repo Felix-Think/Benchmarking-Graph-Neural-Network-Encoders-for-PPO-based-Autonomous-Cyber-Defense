@@ -16,6 +16,8 @@ wheels/
 # Experiment outputs
 runs/*
 !runs/.gitkeep
+/results/*
+!/results/README.md
 artifacts/
 checkpoints/
 logs/

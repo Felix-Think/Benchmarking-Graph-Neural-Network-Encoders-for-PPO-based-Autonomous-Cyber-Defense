@@ -7,7 +7,7 @@ import sys
 import pytest
 
 from acd_benchmark.metrics import cpu_affinity
-from scripts.experiments.pilot_compute import build_cohorts, main, parser
+from scripts.experiments.run_parallel_staged import main
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,42 +81,14 @@ def test_partial_or_invalid_seed_binding_is_rejected(monkeypatch):
         cpu_affinity.apply_cpu_affinity_from_env()
 
 
-def test_fifty_k_profile_builds_expected_jobs(tmp_path):
-    profile = json.loads(
-        (ROOT / "configs/experiments/five_seed_parallel_pilot_50k.json").read_text()
-    )
-    argv = ["--run-root", str(tmp_path / "pilot")]
-    for name, value in profile.items():
-        if name == "purpose":
-            continue
-        flag = "--" + name.replace("_", "-")
-        if isinstance(value, bool):
-            if value:
-                argv.append(flag)
-        elif isinstance(value, list):
-            argv.extend([flag, *map(str, value)])
-        else:
-            argv.extend([flag, str(value)])
-    args = parser().parse_args(argv)
-    cohorts = build_cohorts(args)
-    assert args.total_simulator_steps == 50_000
-    assert args.bind_cpus and args.cpus_per_seed == args.reserve_cpus == 2
-    assert len(cohorts) == 10
-    assert sum(len(cohort["jobs"]) for cohort in cohorts) == 30
-    assert all(len(cohort["jobs"]) == cohort["concurrency"] for cohort in cohorts)
-
-
-def test_bound_preview_never_creates_runs(monkeypatch, tmp_path, capsys):
+def test_bound_300k_preview_never_creates_runs(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(cpu_affinity, "available_cpu_ids", lambda: list(range(12)))
-    root = tmp_path / "pilot"
-    assert (
-        main(
-            ["--run-root", str(root), "--bind-cpus", "--total-simulator-steps", "50000"]
-        )
-        == 0
-    )
+    root = tmp_path / "staged"
+    assert main(["--run-root", str(root), "--stage-ticks", "300000"]) == 0
     assert not root.exists()
-    assert '"42": [0, 1]' in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert '"42": [0, 1]' in output
+    assert "10 cells x 5 seeds; stage=300000; actual boundary=301396" in output
 
 
 def test_seed_bootstrap_does_not_import_torch_before_binding():

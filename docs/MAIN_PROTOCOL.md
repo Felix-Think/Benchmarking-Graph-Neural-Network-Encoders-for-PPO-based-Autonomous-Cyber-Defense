@@ -30,8 +30,8 @@ The original run bundle contains `manifest.json`,
 `source_snapshot.tar.gz`, and the `stages/step_300000` checkpoint and
 evaluation directories. The snapshot and archived run configurations are the
 reproduction reference. Large checkpoints and raw evaluation logs are stored
-separately from the Git source tree. To evaluate those checkpoints with A0--A3,
-use [Canonical Ablations](CANONICAL_ABLATIONS.md) on the current branch.
+separately from the Git source tree. [Canonical Ablations](CANONICAL_ABLATIONS.md)
+specifies the immutable evaluation commit and the commands for a fresh run.
 
 At q=1, Blue still has only native partial observations. NodeMLP has no encoder
 message passing, but its edge action head receives relation inputs. The
